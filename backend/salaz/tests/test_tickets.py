@@ -174,6 +174,173 @@ class TestPatronesDeLinea(unittest.TestCase):
         self.assertEqual(t.lines[0].total, Decimal('1234.56'))
 
 
+class TestDescuentoPorLinea(unittest.TestCase):
+    """
+    Regresion: los tickets de Andorra (100% Preus Baixos, Family Cash...)
+    imprimen el descuento de un producto justo debajo de su linea, como
+    '- Descompte: 33,33%   -1,49'. El parser original no sabia nada de esto:
+    la linea quedaba como "no reconocida" y el descuento nunca se restaba,
+    asi que el total calculado salia mas alto que el impreso en el ticket.
+    """
+
+    def test_descuento_se_resta_del_total_de_la_linea_anterior(self):
+        texto = 'MERCADONA\n01/01/2026\n3 BAGLEY CHOCOLINAS   1,49   4,47\n- Descompte: 33,33%   -1,49\n'
+        t = tickets.parsear_ticket(texto)
+        self.assertEqual(len(t.lines), 1)
+        self.assertEqual(t.lines[0].total, Decimal('2.98'))
+        self.assertEqual(t.warnings, [])
+
+    def test_descuento_en_castellano_tambien_se_reconoce(self):
+        texto = 'MERCADONA\n01/01/2026\n1 LOTE PROMO   10,00\n- Descuento: 10%   -1,00\n'
+        t = tickets.parsear_ticket(texto)
+        self.assertEqual(t.lines[0].total, Decimal('9.00'))
+
+    def test_descuento_sin_producto_anterior_da_warning_y_no_revienta(self):
+        t = tickets.parsear_ticket('MERCADONA\n01/01/2026\n- Descompte: 10%   -1,00\n')
+        self.assertEqual(t.lines, [])
+        self.assertTrue(any('anterior' in w for w in t.warnings))
+
+    def test_descuento_no_deja_el_total_en_negativo(self):
+        texto = 'MERCADONA\n01/01/2026\n1 GANGA   1,00\n- Descompte: 90%   -5,00\n'
+        t = tickets.parsear_ticket(texto)
+        self.assertEqual(t.lines[0].total, Decimal('0'))
+
+
+class TestPesoEnUnaSolaLinea(unittest.TestCase):
+    """
+    Regresion: en Mercadona el peso va en una linea de continuacion aparte
+    ('0,760 kg   3,00 EUR/kg'), pero otros supermercados (los de Andorra de
+    esta prueba) imprimen la cantidad a peso delante del propio nombre, en la
+    misma linea: '1,15 ALBERGINIA KG   2,09   2,40'. Antes de este arreglo,
+    esa linea se leia entera como "nombre" (con el precio dentro) y el precio
+    quedaba fuera de sitio.
+    """
+
+    def test_cantidad_con_coma_decimal_se_interpreta_como_peso_en_kg(self):
+        t = tickets.parsear_ticket('MERCADONA\n01/01/2026\n1,15 ALBERGINIA KG   2,09   2,40\n')
+        self.assertEqual(len(t.lines), 1)
+        linea = t.lines[0]
+        self.assertEqual(linea.name, 'ALBERGINIA KG')
+        self.assertIsNone(linea.units)
+        self.assertEqual(linea.amount, Decimal('1.15'))
+        self.assertEqual(linea.unit, 'kg')
+        self.assertEqual(linea.unit_price, Decimal('2.09'))
+        self.assertEqual(linea.total, Decimal('2.40'))
+
+    def test_cantidad_de_tres_decimales_tambien_funciona(self):
+        t = tickets.parsear_ticket('MERCADONA\n01/01/2026\n2,495 MONIATO VERMELL KG   1,99   4,97\n')
+        self.assertEqual(t.lines[0].amount, Decimal('2.495'))
+
+    def test_no_se_confunde_con_unidades_enteras(self):
+        # '1 PAN   1,00   1,00' sigue siendo unidades (patron sin coma), no peso.
+        t = tickets.parsear_ticket('MERCADONA\n01/01/2026\n1 PAN   1,00   1,00\n')
+        linea = t.lines[0]
+        self.assertEqual(linea.units, Decimal('1'))
+        self.assertEqual(linea.unit, 'unit')
+
+
+class TestPieDeTicketAndorra(unittest.TestCase):
+    """Lineas de resumen que aparecen en tickets de Andorra y no deben colarse como producto."""
+
+    def test_ignora_subtotal_pinpad_descomptes_articles_y_entregat(self):
+        texto = (
+            'MERCADONA\n01/01/2026\n1 PAN   1,00\n'
+            'SUBTOTAL : 1,00\n'
+            'TOTAL : 1,00\n'
+            'PINPAD 1,00\n'
+            'DESCOMPTES: 0,00\n'
+            'NUM. ARTICLES: 1\n'
+            'Entregat: 1,00\n'
+        )
+        t = tickets.parsear_ticket(texto)
+        self.assertEqual(len(t.lines), 1)
+        self.assertEqual(t.total, Decimal('1.00'))
+        nombres = [l.name for l in t.lines]
+        self.assertEqual(nombres, ['PAN'])
+
+
+class TestTicketAndorraReal(unittest.TestCase):
+    """
+    Ticket real de un supermercado de Andorra (foto aportada por el usuario),
+    39 articulos con 6 descuentos por linea y varios productos a peso en una
+    sola linea. Total impreso: 100,00 EUR -- verificado a mano sumando cada
+    linea ya con su descuento aplicado, cuadra exacto.
+    """
+
+    TICKET = """\
+MERCADONA
+07/08/2026
+
+1 CRF AIGUA 5L 0,79 0,79
+1 CRF AIGUA 5L 0,79 0,79
+1 GALLO TIRABUIXONS 1,85 1,85
+1 GALLO TIRABUIXONS 1,85 1,85
+1 YOPRO VAINILLA 120 2,99 2,99
+1 YOPRO BLUEBERRY 12 2,99 2,99
+1 YOPRO VAINILLA 120 2,99 2,99
+1 YOPRO MADUIXA 2,99 2,99
+1 ASTURIANA SENCERA 1,99 1,99
+3 BAGLEY CHOCOLINAS 1,49 4,47
+- Descompte: 33,33% -1,49
+1 ORBIT HERBABONAX4 3,69 3,69
+1 PANASONIC PILES 4U 1,69 1,69
+1 CRF IOGURT X8 1,79 1,79
+1 BATIDOR 4 COLORS 2,00 2,00
+1 SOL N. PA ALEMANY 3,29 3,29
+1 SOL N. PA ALEMANY 3,29 3,29
+1 LOT 50 ESPELMES 2,99 2,99
+1 ALPRO COCO 1L 2,19 2,19
+1 ALPRO COCO 1L 2,19 2,19
+1 CRF FIBRA FLAKES 1,65 1,65
+1 MNZ COCKTEL MENDIA 6,59 6,59
+1,15 ALBERGINIA KG 2,09 2,40
+1 CF ZANAHORIA 1KG 1,89 1,89
+0,74 PRESSEC VERMELL KG 3,99 2,97
+- Descompte: 32,58% -0,97
+1,53 BANANA KG 1,49 2,28
+- Descompte: 33,56% -0,77
+1 CRF CREMA CRUNCHY 3,29 3,29
+1 ARGAL HUMMUS 220G 1,99 1,99
+1 ARGAL HUMMUS 220G 1,99 1,99
+0,68 PERA CONFERENCIA 2,99 2,03
+- Descompte: 23,41% -0,48
+0,64 PEBROT VERMELL KG 2,90 1,86
+- Descompte: 24,48% -0,46
+0,44 MADUIXA (MADUIXOT) 16,90 7,52
+1,78 CARBASSO KG 1,89 3,36
+1 E.M OU OUS 3,99 3,99
+1 ARANDANO 225G 3,89 3,89
+1 MORES SAFATA 2,99 2,99
+1 GERDS 170G 3,49 3,49
+3,57 MELO PELL GRIPAU K 1,29 4,60
+- Descompte: 31,01% -1,43
+
+SUBTOTAL: 100,00
+TOTAL: 100,00
+PINPAD 100,00
+DESCOMPTES: 5,60
+NUM. ARTICLES: 39
+"""
+
+    def test_total_calculado_cuadra_exacto_con_el_impreso(self):
+        t = tickets.parsear_ticket(self.TICKET)
+        self.assertEqual(t.total, Decimal('100.00'))
+        suma = sum((l.total for l in t.lines), Decimal('0'))
+        self.assertEqual(suma, Decimal('100.00'))
+        self.assertEqual(t.warnings, [])
+
+    def test_37_lineas_de_producto(self):
+        # 39 articulos (NUM. ARTICLES) pero 37 LINEAS: el Bagley Chocolinas
+        # cuenta como 3 articulos en una sola linea (37 - 1 + 3 = 39).
+        t = tickets.parsear_ticket(self.TICKET)
+        self.assertEqual(len(t.lines), 37)
+
+    def test_fecha_y_supermercado(self):
+        t = tickets.parsear_ticket(self.TICKET)
+        self.assertEqual(t.date, datetime.date(2026, 8, 7))
+        self.assertEqual(t.supermarket, 'Mercadona')
+
+
 class TestLineasIgnoradas(unittest.TestCase):
     def test_ignora_cabecera_direccion_telefono_y_nif(self):
         t = tickets.parsear_ticket(TICKET_MERCADONA_ES)

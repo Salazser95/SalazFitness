@@ -34,24 +34,46 @@ class TranscripcionFallida(Exception):
 _TIPOS_SOPORTADOS = {'image/jpeg', 'image/png', 'image/webp', 'image/gif'}
 
 # El formato de linea tiene que casar con lo que tickets.py sabe interpretar
-# (ver sus _RE_UNIDADES_PRECIO_IMPORTE / _RE_UNIDADES_IMPORTE / _RE_NOMBRE_IMPORTE
-# / _RE_PESO_CONTINUACION): se le pide a Claude que transcriba, no que
-# reformatee a su manera.
+# (ver sus patrones _RE_*): se le pide a Claude que TRANSCRIBA cada linea tal
+# cual la imprime el ticket -- sin normalizar un formato a otro -- porque
+# tickets.py ya sabe leer las dos variantes de producto a peso que existen en
+# tickets reales (ver el comentario de _RE_PESO_UNA_LINEA en tickets.py):
+# unos supermercados imprimen el peso en una linea de continuacion aparte
+# (Mercadona) y otros lo imprimen delante del nombre, en la misma linea
+# (los de Andorra probados: 100% Preus Baixos, Family Cash). Pedirle a Claude
+# que reformatee uno como el otro es introducir un paso donde puede
+# equivocarse solo -- copiar tal cual es mas fiable.
 _PROMPT = """Transcribe este ticket de supermercado a texto plano, linea por linea, tal \
 y como aparece impreso. No traduzcas ni corrijas nada, ni siquiera erratas: copia \
-los nombres de producto exactamente como estan escritos en la foto.
+los nombres de producto exactamente como estan escritos en la foto, en el idioma en \
+que esten (catalan, castellano...).
 
-Usa este formato de linea (los numeros con coma decimal, como en un ticket espanol):
+EMPIEZA en la primera linea de producto (justo despues de la cabecera de columnas, \
+si la hay, tipo "UTS DESCRIPCIO PREU IMPORT") y TERMINA en la linea del TOTAL. \
+No transcribas el membrete de arriba (nombre del comercio salvo que sea claramente \
+identificable, direccion, telefono, NIF/NRT, numero de ticket, nombre del cajero, \
+numero de tarjeta de cliente enmascarado) ni nada de debajo del TOTAL (desglose de \
+IVA, forma de pago, autorizacion de la tarjeta, codigos de barras, QR, wifi, \
+politica de devoluciones). Esas partes no aportan nada util y solo meten ruido.
 
-- Producto con unidades, precio unitario e importe: "2 PAN DE MOLDE 1,50 3,00"
-- Producto con unidades e importe, sin precio unitario: "3 YOGUR NATURAL 2,10"
-- Producto a peso: dos lineas seguidas, el nombre y el importe primero, y justo \
-debajo el peso con su precio por kg o litro, por ejemplo:
+Usa exactamente el formato de linea que tenga CADA producto en la foto (no los \
+mezcles ni conviertas uno en otro):
+
+- Unidades + precio unitario + importe: "2 PAN DE MOLDE 1,50 3,00"
+- Unidades + importe, sin precio unitario: "3 YOGUR NATURAL 2,10"
+- Peso en DOS lineas (nombre+importe, y debajo el peso con su precio por kg/l) \
+-- formato Mercadona:
   "TOMATE PERA 1,85"
   "0,760 kg 2,50 EUR/kg"
-- Incluye tambien, cada una en su propia linea y donde aparezcan en el ticket: el \
-nombre del supermercado, la fecha en formato DD/MM/AAAA, y la linea del TOTAL con \
-su importe.
+- Peso en UNA sola linea, con la cantidad en kg delante del nombre (numero CON \
+coma decimal, nunca entero) -- formato de otros supermercados, por ejemplo de \
+Andorra: "1,15 ALBERGINIA KG 2,09 2,40" (1,15 kg, a 2,09 EUR/kg, importe 2,40).
+- Descuento de un producto, impreso justo debajo de su linea: copialo tal cual, \
+con el guion, la palabra "Descompte"/"Descuento", el porcentaje y el importe \
+negativo, por ejemplo: "- Descompte: 33,33% -1,49". No calcules tu el precio ya \
+descontado ni omitas esta linea: tickets.py se encarga de restarlo.
+- Incluye tambien, cada una en su propia linea y donde aparezcan: el nombre del \
+supermercado, la fecha en formato DD/MM/AAAA, y la linea del TOTAL con su importe.
 
 No inventes ninguna linea que no veas en la foto. No anadas explicaciones, \
 encabezados ni Markdown: devuelve solo las lineas transcritas, una por linea."""

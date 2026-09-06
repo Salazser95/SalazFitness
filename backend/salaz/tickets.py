@@ -67,6 +67,8 @@ _SUPERMERCADOS: dict[str, str] = {
     'SUPERCOR': 'Supercor',
     'CONDIS': 'Condis',
     'SORLI': 'Sorli',
+    'ANDORRA 2000': 'Andorra 2000',
+    'FAMILY CASH': 'Family Cash',
 }
 
 # Cuantas lineas iniciales del ticket se miran para reconocer al supermercado.
@@ -181,11 +183,12 @@ def _limpiar_markdown(texto: str) -> str:
 # tildes y en mayusculas) descarta la linea como "no es un producto".
 _MARCADORES_IGNORAR = [
     'NIF', 'CIF', 'TELEFONO', 'TELEFON', 'FACTURA SIMPLIFICADA', 'TOTAL',
-    'IMPORT ', 'IVA', 'BASE', 'CUOTA', 'QUOTA', 'TARJETA', 'TARGETA',
-    'EFECTIVO', 'EFECTIU', 'CAMBIO', 'CANVI', 'ENTREGA', 'LLIURAT',
+    'SUBTOTAL', 'IMPORT ', 'IVA', 'BASE', 'CUOTA', 'QUOTA', 'TARJETA', 'TARGETA',
+    'EFECTIVO', 'EFECTIU', 'CAMBIO', 'CANVI', 'ENTREGA', 'ENTREGAT', 'LLIURAT',
     'DESCRIPCION', 'DESCRIPCIO', 'P. UNIT', 'IMPORTE', 'GRACIAS', 'GRACIES',
     'OP:', 'S.A.', 'C/', 'AV.', 'WWW.', 'ATENCION', 'ATENCIO', 'CAJA',
-    'CAIXA', 'TERMINAL', 'AUTORIZACION', 'AUTORITZACIO',
+    'CAIXA', 'TERMINAL', 'AUTORIZACION', 'AUTORITZACIO', 'PINPAD',
+    'DESCOMPTES', 'ARTICLES', 'ARTICULOS',
 ]
 
 _RE_SOLO_SEPARADOR = re.compile(r'^\s*[-=*]{2,}\s*$')
@@ -248,6 +251,26 @@ _RE_PESO_CONTINUACION = re.compile(
     rf'^\s*(\d[\d.,]*)\s*({_UNIDADES_PESO})\s+(\d[\d.,]*)\s*(?:EUR|€|E)?\s*/\s*({_UNIDADES_PESO})\s*$',
     re.IGNORECASE,
 )
+# 5) producto a peso en UNA sola linea: la cantidad (con coma decimal, p.ej.
+# '1,15') va delante del nombre en vez de en una linea de continuacion aparte
+# -- formato habitual en supermercados de Andorra ('1,15 ALBERGINIA KG 2,09
+# 2,40'). Distinta de (1)/(2) porque esas exigen unidades ENTERAS: una
+# cantidad con coma nunca las casa, asi que no hay ambiguedad entre las dos.
+_RE_PESO_UNA_LINEA = re.compile(r'^\s*(\d+,\d+)\s+(.+?)\s+(\d[\d.,]*)\s+(\d[\d.,]*)\s*$')
+# 6) descuento aplicado a la linea de producto anterior, impreso justo debajo
+# ('- Descompte: 33,33%   -1,49' / '- Descuento: 10%  -0,50'). El importe se
+# resta del total ya guardado de esa linea -- el ticket solo imprime el
+# porcentaje y el importe, no hace falta recalcular nada a partir del %.
+#
+# Sin '-' obligatorio al principio: _limpiar_markdown() ya quita un '- ' o
+# '* ' inicial por si es una vineta de Markdown (ver mas abajo), asi que para
+# cuando esta funcion ve la linea, el guion de "- Descompte" casi siempre ha
+# desaparecido. El de delante del importe ('-1,49') es opcional por el mismo
+# motivo: puede sobrevivir o no segun donde partiera la linea original.
+_RE_DESCUENTO = re.compile(
+    r'^\s*-?\s*Desc(?:ompte|uento)\s*:\s*[\d.,]+\s*%\s+-?\s*(\d[\d.,]*)\s*$',
+    re.IGNORECASE,
+)
 
 _NORMALIZAR_UNIDAD_PESO = {
     'kg': 'kg', 'kilo': 'kg', 'kilos': 'kg',
@@ -267,6 +290,19 @@ def _procesar_linea_producto(
     warnings: list[str],
 ) -> None:
     """Intenta interpretar `linea` como producto y, si lo consigue, la anade a `lineas_ticket`."""
+    m = _RE_DESCUENTO.match(linea)
+    if m:
+        if not lineas_ticket:
+            warnings.append(f"Descuento sin producto anterior al que aplicar: '{linea.strip()}'.")
+            return
+        importe = _a_decimal(m.group(1))
+        if importe is None:
+            warnings.append(f"No se ha podido leer el descuento de la linea: '{linea.strip()}'.")
+            return
+        anterior = lineas_ticket[-1]
+        anterior.total = max(anterior.total - importe, Decimal('0'))
+        return
+
     m = _RE_PESO_CONTINUACION.match(linea)
     if m:
         if not lineas_ticket:
@@ -281,6 +317,24 @@ def _procesar_linea_producto(
         anterior.amount = cantidad
         anterior.unit = _normalizar_unidad(m.group(2))
         anterior.unit_price = precio
+        return
+
+    m = _RE_PESO_UNA_LINEA.match(linea)
+    if m:
+        cantidad = _a_decimal(m.group(1))
+        precio = _a_decimal(m.group(3))
+        total = _a_decimal(m.group(4))
+        if cantidad is None or total is None:
+            warnings.append(f"No se ha podido leer la linea: '{linea.strip()}'.")
+            return
+        lineas_ticket.append(LineaTicket(
+            name=m.group(2).strip(),
+            units=None,
+            amount=cantidad,
+            unit='kg',
+            unit_price=precio,
+            total=total,
+        ))
         return
 
     m = _RE_UNIDADES_PRECIO_IMPORTE.match(linea)
