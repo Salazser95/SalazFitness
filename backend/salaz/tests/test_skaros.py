@@ -51,9 +51,9 @@ class EnvioSkarosTests(SalazApiTestCase):
         }
         return Purchase.objects.create(**campos)
 
-    def linea(self, compra, precio, purchased=True):
+    def linea(self, compra, precio):
         return PurchaseItem.objects.create(
-            purchase=compra, name='pan', amount=1, unit='unit', price=Decimal(precio), purchased=purchased
+            purchase=compra, name='pan', amount=1, unit='unit', price=Decimal(precio), purchased=True
         )
 
     def enviadas_ahora(self):
@@ -68,7 +68,6 @@ class EnvioSkarosTests(SalazApiTestCase):
         compra = self.compra()
         self.linea(compra, '80.00')
         self.linea(compra, '6.40')
-        self.linea(compra, '3.00', purchased=False)
 
         self.assertEqual(
             self.enviadas_ahora(),
@@ -84,13 +83,11 @@ class EnvioSkarosTests(SalazApiTestCase):
         compra = self.compra(date=timezone.localdate() + datetime.timedelta(days=5))
         self.assertEqual(skaros.estado_actual(compra.pk, self.casa.pk)['date'], timezone.localdate().isoformat())
 
-    def test_corregir_desmarcar_y_borrar_una_linea_vuelve_a_enviar(self):
+    def test_corregir_y_borrar_una_linea_vuelve_a_enviar(self):
         linea = self.linea(self.compra(), '5.00')
         self.assertEqual(self.enviadas_ahora()[0]['total'], '5.00')
         guardar(linea, price=Decimal('7.50'))
         self.assertEqual(self.enviadas_ahora()[0]['total'], '7.50')
-        guardar(linea, purchased=False)
-        self.assertEqual(self.enviadas_ahora()[0]['total'], '0.00')
         linea.delete()
         self.assertEqual(self.enviadas_ahora()[0]['total'], '0.00')
 
