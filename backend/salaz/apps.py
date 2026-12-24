@@ -14,6 +14,7 @@ class SalazConfig(AppConfig):
         # garantiza que el registro de apps/modelos ya esta completo; hacer
         # el import a nivel de modulo arriesga fallar por modelos que aun no
         # se han cargado.
-        from salaz import signals
+        from salaz import signals, skaros
 
         signals.conectar_signals()
+        skaros.conectar_signals()

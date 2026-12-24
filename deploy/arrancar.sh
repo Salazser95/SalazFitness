@@ -78,6 +78,13 @@ if [ -z "${JWT_PRIVATE_KEY}" ] || [ -z "${JWT_PUBLIC_KEY}" ]; then
     fi
 fi
 
+# Cuenta las compras a SkarOS en un proceso aparte, para que la app nunca espere
+# por ello. Uno solo, no uno por worker. Si se cae, vuelve a empezar al minuto.
+if [ -n "${SALAZ_SKAROS_URL}" ] && [ -n "${SALAZ_SKAROS_CLAVE}" ]; then
+    echo "Arrancando el envio de compras a SkarOS..."
+    until python manage.py enviar_compras --bucle; do sleep 60; done &
+fi
+
 echo "Arrancando gunicorn..."
 exec gunicorn wger.wsgi:application \
     --bind 0.0.0.0:8000 \
