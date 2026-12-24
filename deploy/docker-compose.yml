@@ -77,6 +77,11 @@ services:
       # devuelve un error controlado y el usuario sigue pudiendo escribir o
       # pegar el texto a mano.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # Envio de compras a SkarOS (ver deploy/.env.example). En blanco: apagado.
+      SALAZ_SKAROS_URL: ${SALAZ_SKAROS_URL:-}
+      SALAZ_SKAROS_APIKEY: ${SALAZ_SKAROS_APIKEY:-}
+      SALAZ_SKAROS_CLAVE: ${SALAZ_SKAROS_CLAVE:-}
+      SALAZ_SKAROS_HOGAR: ${SALAZ_SKAROS_HOGAR:-}
     volumes:
       - estaticos:/srv/salaz/static
       - subidas:/srv/salaz/media

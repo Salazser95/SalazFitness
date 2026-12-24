@@ -281,6 +281,13 @@ CORS_ALLOWED_ORIGINS = list(globals().get('CORS_ALLOWED_ORIGINS', [])) + [
 ] + _lista('SALAZ_CORS_ORIGINS')
 CORS_ALLOW_CREDENTIALS = True
 
+# Compras que se cuentan a SkarOS (ver salaz/skaros.py). Con cualquiera de los
+# cuatro en blanco no se envia ni se apunta nada.
+SALAZ_SKAROS_URL = _env('SALAZ_SKAROS_URL', '')
+SALAZ_SKAROS_APIKEY = _env('SALAZ_SKAROS_APIKEY', '')
+SALAZ_SKAROS_CLAVE = _env('SALAZ_SKAROS_CLAVE', '')
+SALAZ_SKAROS_HOGAR = _env('SALAZ_SKAROS_HOGAR', '')
+
 # Claves JWT y cualquier otro ajuste local que no va en el repositorio.
 try:
     from settings.local_prod_extra import *

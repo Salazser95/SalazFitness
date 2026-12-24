@@ -180,6 +180,27 @@ En el servidor: `docker compose exec api python manage.py test salaz`.
 
 ---
 
+## Contar las compras a SkarOS
+
+Opcional. SkarOS apunta como gasto las compras de **un** hogar. Viajan la fecha,
+el total de lo marcado como comprado y la tienda; los productos, no.
+
+1. En SkarOS, Ajustes > Compras de SalazFitness, crea una clave.
+2. Mira el número de tu hogar:
+   `docker compose exec api python manage.py shell -c "from salaz.models import Household; print(list(Household.objects.values_list('id', 'name')))"`
+3. Rellena los cuatro `SALAZ_SKAROS_*` de `deploy/.env` (explicados en
+   `deploy/.env.example`) y vuelve a crear el contenedor: `docker compose up -d --build api`.
+
+Desde ese momento se envían las compras que se creen, cambien o borren; las
+anteriores no, salvo que se toquen. Si SkarOS no responde la app sigue igual y
+el envío se reintenta, cada vez más espaciado, hasta cada 15 minutos. Los fallos
+salen en `docker compose logs api`.
+
+Para apagarlo, deja en blanco `SALAZ_SKAROS_CLAVE`, vuelve a crear el contenedor
+y revoca la clave en SkarOS.
+
+---
+
 ## Traer los datos del SQLite de casa
 
 Si ya hay datos en el SQLite del PC:
