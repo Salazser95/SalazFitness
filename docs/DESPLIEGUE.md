@@ -196,6 +196,9 @@ anteriores no, salvo que se toquen. Si SkarOS no responde la app sigue igual y
 el envío se reintenta, cada vez más espaciado, hasta cada 15 minutos. Los fallos
 salen en `docker compose logs api`.
 
+Lo que se borre con el envío apagado, o en el hogar anterior si cambias de hogar,
+sigue como gasto en SkarOS y se quita allí a mano.
+
 Para apagarlo, deja en blanco `SALAZ_SKAROS_CLAVE`, vuelve a crear el contenedor
 y revoca la clave en SkarOS.
 

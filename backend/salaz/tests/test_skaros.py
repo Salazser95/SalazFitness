@@ -24,6 +24,10 @@ def guardar(objeto, **cambios):
     objeto.save()
 
 
+def respuesta(codigo=200, cuerpo=None):
+    return mock.Mock(status_code=codigo, json=mock.Mock(return_value={'received': 1} if cuerpo is None else cuerpo))
+
+
 class EnvioSkarosTests(SalazApiTestCase):
     def setUp(self):
         self.user = User.objects.create_user(username='alice', password='pw')
@@ -37,7 +41,7 @@ class EnvioSkarosTests(SalazApiTestCase):
         )
         ajustes.enable()
         self.addCleanup(ajustes.disable)
-        parche = mock.patch('salaz.skaros.requests.post', return_value=mock.Mock(status_code=200))
+        parche = mock.patch('salaz.skaros.requests.post', return_value=respuesta())
         self.post = parche.start()
         self.addCleanup(parche.stop)
 
@@ -130,6 +134,7 @@ class EnvioSkarosTests(SalazApiTestCase):
         for ajuste, valor in (
             ('SALAZ_SKAROS_URL', ''),
             ('SALAZ_SKAROS_URL', 'http://skaros.example.test'),
+            ('SALAZ_SKAROS_URL', 'https://[mal'),
             ('SALAZ_SKAROS_APIKEY', ''),
             ('SALAZ_SKAROS_CLAVE', ''),
             ('SALAZ_SKAROS_HOGAR', ''),
@@ -156,25 +161,35 @@ class EnvioSkarosTests(SalazApiTestCase):
     def test_una_clave_rechazada_para_la_vuelta(self):
         self.compra()
         self.compra()
-        self.post.return_value = mock.Mock(status_code=401)
+        self.post.return_value = respuesta(401)
         with self.assertLogs('salaz.skaros', 'ERROR'):
             self.assertFalse(skaros.enviar_pendientes())
         self.assertEqual(self.post.call_count, 1)
 
-    def test_una_compra_rechazada_no_frena_a_las_demas(self):
-        mala = self.compra()
+    def test_un_200_que_no_es_de_skaros_no_cuenta_como_recibido(self):
         self.compra()
-        self.post.side_effect = [mock.Mock(status_code=400), mock.Mock(status_code=200)]
+        self.post.return_value = respuesta(200, {'hola': 'mundo'})
         with self.assertLogs('salaz.skaros', 'ERROR'):
             self.assertFalse(skaros.enviar_pendientes())
-        self.assertEqual(set(CompraPendiente.objects.values_list('purchase_id', flat=True)), {mala.pk})
+        self.assertTrue(CompraPendiente.objects.exists())
+
+    def test_una_compra_rechazada_no_frena_a_las_demas_y_vuelve_al_corregirla(self):
+        mala = self.compra(date=datetime.date(1999, 1, 1))
+        self.compra()
+        self.post.side_effect = [respuesta(400), respuesta()]
+        with self.assertLogs('salaz.skaros', 'ERROR'):
+            self.assertTrue(skaros.enviar_pendientes())
+        self.assertFalse(CompraPendiente.objects.exists())
+        self.post.side_effect = None
+        guardar(mala, date=datetime.date(2026, 12, 10))
+        self.assertEqual([e['id'] for e in self.enviadas_ahora()], [str(mala.pk)])
 
     def test_un_cambio_durante_el_envio_no_se_pierde(self):
         compra = self.compra()
 
         def cambia_mientras_se_envia(*args, **kwargs):
             self.linea(compra, '4.00')
-            return mock.Mock(status_code=200)
+            return respuesta()
 
         self.post.side_effect = cambia_mientras_se_envia
         skaros.enviar_pendientes()

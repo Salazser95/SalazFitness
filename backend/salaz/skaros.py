@@ -59,7 +59,10 @@ def destino() -> Optional[Destino]:
     if not (url and apikey and clave and hogar.isdecimal()):
         return None
     # La clave viaja en el cuerpo: sin https la leeria cualquiera por el camino.
-    partes = urlsplit(url)
+    try:
+        partes = urlsplit(url)
+    except ValueError:
+        return None
     if partes.scheme != 'https' and partes.hostname not in ('localhost', '127.0.0.1'):
         return None
     return Destino(url.rstrip('/'), apikey, clave, int(hogar))
@@ -171,17 +174,25 @@ def _enviar(lugar: Destino, compra: dict) -> None:
     except requests.RequestException as error:
         # Solo el tipo: el mensaje puede llevar la direccion.
         raise EnvioFallido(type(error).__name__) from None
-    if not 200 <= respuesta.status_code < 300:
+    if respuesta.status_code != 200:
         raise EnvioFallido(f'respuesta {respuesta.status_code}', de_la_compra=respuesta.status_code == 400)
+    # Un 200 de otra web, por una direccion equivocada, no es un recibido.
+    try:
+        recibido = respuesta.json() == {'received': 1}
+    except ValueError:
+        recibido = False
+    if not recibido:
+        raise EnvioFallido('la respuesta no es de SkarOS')
 
 
 def enviar_pendientes() -> bool:
     """
     Envia las compras pendientes, de una en una y en el orden en que cambiaron.
-    Devuelve si no queda ningun fallo.
+    Devuelve False si hay que reintentar mas tarde.
 
     Si SkarOS no responde o rechaza la clave se para: a las demas les pasaria lo
-    mismo. Si rechaza una compra concreta se sigue con el resto.
+    mismo. Si rechaza una compra concreta (una fecha imposible, por ejemplo) se
+    descarta: reintentarla daria lo mismo, y al corregirla se vuelve a apuntar.
     """
     lugar = destino()
     if lugar is None:
@@ -194,15 +205,12 @@ def enviar_pendientes() -> bool:
     for fila, purchase_id in CompraPendiente.objects.values_list('id', 'purchase_id'):
         filas_por_compra.setdefault(purchase_id, []).append(fila)
 
-    todo_bien = True
     for purchase_id, filas in filas_por_compra.items():
         try:
             _enviar(lugar, estado_actual(purchase_id, lugar.hogar))
         except EnvioFallido as fallo:
             logger.error('SkarOS no ha recibido la compra %s: %s', purchase_id, fallo)
-            todo_bien = False
-            if fallo.de_la_compra:
-                continue
-            break
+            if not fallo.de_la_compra:
+                return False
         CompraPendiente.objects.filter(id__in=filas).delete()
-    return todo_bien
+    return True
