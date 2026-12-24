@@ -24,6 +24,7 @@ from urllib.parse import urlsplit
 import requests
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Sum
 from django.db.models.signals import post_delete, post_save, pre_save
 from django.utils import timezone
 
@@ -146,17 +147,19 @@ def estado_actual(purchase_id: int, hogar: int) -> dict:
     """
     Lo que SkarOS tiene que saber de esta compra ahora mismo.
 
-    El total es el de todo el hogar y todas sus lineas, marcadas o no. Mientras
-    la compra este vacia es 0, y SkarOS no apunta gasto.
+    El total es el de todo el hogar, pero solo de lo marcado como comprado:
+    `Purchase.total_cost` suma tambien lo previsto. Mientras no haya nada
+    marcado es 0, y SkarOS no apunta gasto. Un ticket entra ya marcado.
     """
     compra = Purchase.objects.filter(pk=purchase_id, household_id=hogar).first()
     if compra is None:
         return {'id': str(purchase_id), 'deleted': True}
+    total = compra.items.filter(purchased=True).aggregate(total=Sum('price'))['total'] or Decimal('0')
     return {
         'id': str(purchase_id),
         # SkarOS no admite fechas futuras, y una tanda lleva el dia previsto.
         'date': min(compra.date, timezone.localdate()).isoformat(),
-        'total': str(max(compra.total_cost, Decimal('0')).quantize(Decimal('0.01'))),
+        'total': str(max(total, Decimal('0')).quantize(Decimal('0.01'))),
         'store': compra.supermarket,
     }
 

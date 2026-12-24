@@ -183,7 +183,7 @@ En el servidor: `docker compose exec api python manage.py test salaz`.
 ## Contar las compras a SkarOS
 
 Opcional. SkarOS apunta como gasto las compras de **un** hogar. Viajan la fecha,
-el total y la tienda; los productos, no.
+el total de lo marcado como comprado y la tienda; los productos, no.
 
 1. En SkarOS, Ajustes > Compras de SalazFitness, crea una clave.
 2. Mira el número de tu hogar:
